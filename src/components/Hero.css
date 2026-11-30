@@ -1,5 +1,18 @@
 /* ============ HERO (reel jaisa layout) ============ */
 
+/* Hero screen par ruka rehta hai aur scroll se animation chalta hai.
+   Height barhao = animation aur aahista (zyada scroll karna padega). */
+.hero-pin {
+  position: relative;
+  height: 320vh;
+}
+
+.hero-pin > .hero {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+}
+
 .hero {
   position: relative;
   min-height: 100svh;
@@ -216,8 +229,8 @@
   }
 
   .hero__visual {
-    order: -1;                         /* video text ke upar */
-    height: 52vh;
+    order: -1;                         /* animation text ke upar */
+    height: 46vh;
     margin-bottom: 8px;
   }
 
@@ -240,6 +253,6 @@
   }
 
   .hero__bars {
-    bottom: 24px;
+    display: none;                     /* mobile par button se takraati thin */
   }
 }

@@ -1,21 +1,22 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 const BLOOM_SRC = "/images/hero/bloom.jpg";
 const BOTTLE_SRC = "/images/hero/bottle.jpg";
 
-// Timeline (seconds). Sab kuch aahista: yahan numbers barha kar aur slow kar sakte hain.
+// Animation ke marhale. Scroll 0% = 0, scroll 100% = TL.clear.
+// (Pehle ye seconds the; ab scroll ki position se chalte hain.)
 export const TL = {
-  lift: 2.4,      // petals apni jagah se uth kar orbit (chhallon) par jana shuru
+  lift: 1.0,      // petals apni jagah se uth kar orbit (chhallon) par jana shuru
   collapse: 4.6,  // orbit chhote ho kar beech mein simatna shuru
   burst: 6.5,     // beech mein roshni
   bottleIn: 6.2,  // bottle ubharna shuru (phool iske andar nazar aate hain)
   inside: 7.6,    // bottle ke andar phool dheere dheere gayab
   clear: 9.2,     // sirf bottle
-  back: 12.4,     // wapas phoolon ki taraf
-  loop: 13.8,     // poora chakkar
 };
-export const BOTTLE_AT = 6.6; // is waqt "01" se "02" ho jata hai
-export const SEEK = [0, TL.clear]; // bars click karne par yahan jata hai
+export const BOTTLE_AT = 6.6; // is marhale par "01" se "02" ho jata hai
+
+const FOLLOW = 4;     // scroll ke peeche kitni narmi se chale (kam = zyada smooth)
+const IDLE_SPIN = 0.18; // scroll ruk jaye to bhi petals itni raftaar se ghoomti rehti hain
 
 const SPACING = 44; // petal ke tukron ka faasla (image pixels)
 const PATCH_R = 46; // har petal tukre ka radius
@@ -148,17 +149,13 @@ function project(r, ang, orb) {
   return { x: x * c - y * s, y: x * s + y * c, z };
 }
 
-const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
+// getProgress(): 0 (hero ke shuru mein) se 1 (poora scroll) tak
+export default function HeroMorph({ className, onScene, getProgress }) {
   const canvasRef = useRef(null);
-  const clock = useRef(0);
   const sceneCb = useRef(onScene);
+  const progressFn = useRef(getProgress);
   sceneCb.current = onScene;
-
-  useImperativeHandle(ref, () => ({
-    seek: (t) => {
-      clock.current = t;
-    },
-  }));
+  progressFn.current = getProgress;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -171,6 +168,8 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
     let visible = true;
     let scene = -1;
     let alive = true;
+    let t = 0;    // animation ka maujooda marhala (scroll ke peeche narmi se chalta hai)
+    let idle = 0; // asal waqt: halki saans aur ghoomne ke liye
 
     const load = (src) =>
       new Promise((res, rej) => {
@@ -235,7 +234,7 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
     const drawPetals = (t) => {
       const { s, cx, cy } = view(bloom);
       const R = bloom.H * 0.36;
-      const ang = orbitAngle(t);
+      const ang = orbitAngle(t) + idle * IDLE_SPIN;
       const e2 = smoother(clamp01((t - TL.collapse) / (TL.bottleIn + 0.6 - TL.collapse)));
       const fadeInside = 1 - smooth(clamp01((t - TL.inside) / (TL.clear - TL.inside)));
       const glow = 0.25 * smooth(clamp01((t - TL.lift) / 2)) + 0.55 * Math.sin(Math.PI * clamp01((t - TL.collapse) / 3.2));
@@ -280,7 +279,7 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
       const { s, cx, cy } = view(bloom);
       const R = bloom.H * 0.36;
       const e2 = smoother(clamp01((t - TL.collapse) / (TL.bottleIn + 0.6 - TL.collapse)));
-      const ang = orbitAngle(t);
+      const ang = orbitAngle(t) + idle * IDLE_SPIN;
       const centerY = lerp(0, bloom.H * 0.07, e2);
       const SEG = 70;
       const span = Math.PI * 1.5;
@@ -334,21 +333,20 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
     };
 
     const render = (t) => {
-      const breath = (from) => 1 + 0.012 * Math.sin((t - from) * 1.1);
+      const breath = 1 + 0.012 * Math.sin(idle * 1.1);
 
       if (reduced) {
         clear(1);
         const p = smooth(clamp01((t - TL.lift) / (TL.clear - TL.lift)));
-        const q = smooth(clamp01((t - TL.back) / (TL.loop - TL.back)));
-        drawWhole(bloom, 1 - p + q);
-        drawWhole(bottle, p - q);
+        drawWhole(bloom, 1 - p);
+        drawWhole(bottle, p);
         return;
       }
 
       if (t < TL.lift) {
         clear(1);
-        drawWhole(bloom, 1, breath(0));
-      } else if (t < TL.clear) {
+        drawWhole(bloom, 1, breath);
+      } else if (t < TL.clear - 0.01) {
         clear(t < TL.bottleIn + 0.8 ? 0.42 : 1);
         // bottle neeche se halki si upar aati hui ubharti hai
         const b = smoother(clamp01((t - TL.bottleIn) / 1.8));
@@ -358,14 +356,9 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
         // shuru mein poori tasveer dheere dheere ghulti hai
         drawWhole(bloom, 1 - smooth(clamp01((t - TL.lift) / 1.3)), 1);
         drawBurst(t);
-      } else if (t < TL.back) {
-        clear(1);
-        drawWhole(bottle, 1, breath(TL.clear));
       } else {
         clear(1);
-        const q = smoother(clamp01((t - TL.back) / (TL.loop - TL.back)));
-        drawWhole(bottle, 1 - q, 1 + 0.04 * q);
-        drawWhole(bloom, q, 1.04 - 0.04 * q);
+        drawWhole(bottle, 1, breath);
       }
     };
 
@@ -375,11 +368,13 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
       raf = requestAnimationFrame(frame);
       if (!visible || !bloom || !bottle) return;
 
-      clock.current = (clock.current + dt) % TL.loop;
-      const t = clock.current;
+      idle += dt;
+      const target = clamp01(progressFn.current?.() ?? 0) * TL.clear;
+      t = reduced ? target : t + (target - t) * (1 - Math.exp(-dt * FOLLOW));
+      if (Math.abs(target - t) < 0.001) t = target;
       render(t);
 
-      const next = t >= BOTTLE_AT && t < TL.back + 0.7 ? 1 : 0;
+      const next = t >= BOTTLE_AT ? 1 : 0;
       if (next !== scene) {
         scene = next;
         sceneCb.current?.(next);
@@ -396,6 +391,4 @@ const HeroMorph = forwardRef(function HeroMorph({ className, onScene }, ref) {
   }, []);
 
   return <canvas ref={canvasRef} className={className} aria-hidden />;
-});
-
-export default HeroMorph;
+}

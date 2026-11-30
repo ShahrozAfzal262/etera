@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import HeroMorph, { SEEK } from "./HeroMorph";
+import HeroMorph from "./HeroMorph";
 import "./Hero.css";
 
 const SCENES = [
@@ -16,15 +16,29 @@ const rise = (d = 0) => ({
 });
 
 export default function Hero() {
-  const morphRef = useRef(null);
+  const pinRef = useRef(null);
   const [active, setActive] = useState(0);
 
+  // hero kitna scroll ho chuka hai: 0 = shuru, 1 = animation poori (bottle)
+  const getProgress = useCallback(() => {
+    const el = pinRef.current;
+    if (!el) return 0;
+    const range = el.offsetHeight - window.innerHeight;
+    return range > 0 ? -el.getBoundingClientRect().top / range : 0;
+  }, []);
+
+  // bars click: phool (shuru) ya bottle (aakhir) tak scroll
   const goTo = (i) => {
-    morphRef.current?.seek(SEEK[i]);
-    setActive(i);
+    const el = pinRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    const y = top + i * (el.offsetHeight - window.innerHeight);
+    if (window.__lenis) window.__lenis.scrollTo(y, { duration: 2.4 });
+    else window.scrollTo({ top: y, behavior: "smooth" });
   };
 
   return (
+    <div className="hero-pin" ref={pinRef}>
     <section className="hero" id="top">
       <div className="hero__glow" />
 
@@ -55,7 +69,7 @@ export default function Hero() {
 
       <div className="hero__visual">
         <div className="hero__visual-glow" />
-        <HeroMorph ref={morphRef} className="hero__canvas" onScene={setActive} />
+        <HeroMorph className="hero__canvas" onScene={setActive} getProgress={getProgress} />
       </div>
 
       <aside className="hero__rail" aria-hidden>
@@ -79,5 +93,6 @@ export default function Hero() {
         ))}
       </div>
     </section>
+    </div>
   );
 }
